@@ -62,8 +62,10 @@ func _build_interface() -> void:
 	game_controls = root
 	var left_controls := HBoxContainer.new()
 	left_controls.anchor_left = 0.02
+	left_controls.anchor_top = 1.0
 	left_controls.anchor_bottom = 1.0
 	left_controls.offset_top = -76
+	left_controls.offset_bottom = -8
 	left_controls.add_theme_constant_override("separation", 8)
 	root.add_child(left_controls)
 	_add_touch_button(left_controls, "◀", "move_left")
@@ -71,9 +73,11 @@ func _build_interface() -> void:
 	var right_controls := HBoxContainer.new()
 	right_controls.anchor_left = 1.0
 	right_controls.anchor_right = 1.0
+	right_controls.anchor_top = 1.0
 	right_controls.anchor_bottom = 1.0
 	right_controls.offset_left = -330
 	right_controls.offset_top = -76
+	right_controls.offset_bottom = -8
 	right_controls.add_theme_constant_override("separation", 8)
 	root.add_child(right_controls)
 	_add_touch_button(right_controls, "ПРЫЖОК", "jump").custom_minimum_size = Vector2(94, 58)
