@@ -222,16 +222,28 @@ func _spawn_slime(at: Vector2) -> void:
 	enemies.append({"pos": at, "hp": 3, "speed": 48.0, "hit_flash": 0.0, "knockback": 0.0, "squash": 0.0})
 
 func _physics_process(delta: float) -> void:
+	elapsed_time += delta
+	camera_parallax = lerpf(camera_parallax, player_pos.x * 0.12, delta * 2.0)
 	if screen_mode != "game":
+		queue_redraw()
 		return
 	if game_over:
 		if Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("cast_spell"):
 			_reset_level()
+		queue_redraw()
 		return
-
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	attack_timer = maxf(0.0, attack_timer - delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
 	mana = minf(100.0, mana + 13.0 * delta)
+	if player_dead:
+		death_timer += delta
+		if death_timer > 1.15:
+			game_over = true
+			status_text = "Маг пал в бою. Нажми ПРЫЖОК, чтобы попробовать снова."
+		_update_effects(delta)
+		queue_redraw()
+		return
 	var move := Input.get_axis("move_left", "move_right")
 	if move != 0:
 		facing = signi(move)
@@ -244,48 +256,103 @@ func _physics_process(delta: float) -> void:
 	if player_pos.y >= GROUND_Y - 52:
 		player_pos.y = GROUND_Y - 52
 		player_vel.y = 0
-
 	if Input.is_action_just_pressed("cast_spell"):
-		_cast_fireball()
-	for fireball in fireballs:
-		fireball.pos += Vector2(fireball.dir * 520.0 * delta, 0)
-	fireballs = fireballs.filter(func(f): return f.pos.x > -30 and f.pos.x < SCREEN.x + 30)
-
+		_cast_spell()
+	for projectile in fireballs:
+		projectile.pos += projectile.velocity * delta
+		projectile.life -= delta
+	fireballs = fireballs.filter(func(f): return f.life > 0.0 and f.pos.x > -60 and f.pos.x < SCREEN.x + 60 and f.pos.y > -60 and f.pos.y < SCREEN.y + 60)
 	for enemy in enemies:
 		enemy.hit_flash = maxf(0.0, enemy.hit_flash - delta)
-		var distance: float = player_pos.x - enemy.pos.x
-		if absf(distance) > 24:
-			enemy.pos.x += signf(distance) * enemy.speed * delta
-		if absf(distance) < 38 and absf(player_pos.y - enemy.pos.y) < 65 and invulnerable <= 0:
+		enemy.squash = move_toward(enemy.squash, 0.0, delta * 3.0)
+		if absf(enemy.knockback) > 4.0:
+			enemy.pos.x += enemy.knockback * delta
+			enemy.knockback = move_toward(enemy.knockback, 0.0, 620.0 * delta)
+		else:
+			var distance: float = player_pos.x - enemy.pos.x
+			if absf(distance) > 24:
+				enemy.pos.x += signf(distance) * enemy.speed * delta
+		enemy.pos.x = clampf(enemy.pos.x, 35.0, SCREEN.x - 35.0)
+		var distance_to_player: float = player_pos.x - enemy.pos.x
+		if absf(distance_to_player) < 38 and absf(player_pos.y - enemy.pos.y) < 65 and invulnerable <= 0:
 			hp -= 1
 			invulnerable = 1.0
-			player_vel.x = -signf(distance) * 230
+			player_vel.x = -signf(distance_to_player) * 230
 			status_text = "Осторожно! Монстр наносит урон."
+			_spawn_burst(player_pos + Vector2(0, -25), Color("#ff6688"), 9)
 			if hp <= 0:
-				game_over = true
-				status_text = "Маг пал в бою. Нажми ПРЫЖОК, чтобы попробовать снова."
-	for fireball in fireballs:
+				player_dead = true
+				death_timer = 0.0
+				player_vel = Vector2.ZERO
+				status_text = "Маг погибает..."
+				_spawn_burst(player_pos + Vector2(0, -35), Color("#bca0ff"), 20)
+	for projectile in fireballs:
 		for enemy in enemies:
-			if enemy.hp > 0 and fireball.pos.distance_to(enemy.pos) < 38:
-				enemy.hp -= 1
-				enemy.hit_flash = 0.15
-				fireball.pos.x = SCREEN.x + 100
+			if enemy.hp > 0 and projectile.pos.distance_to(enemy.pos + Vector2(0, -13)) < 42:
+				enemy.hp -= projectile.damage
+				enemy.hit_flash = 0.22
+				enemy.squash = 0.8
+				enemy.knockback = projectile.velocity.x * 0.48 + signf(projectile.velocity.x) * 150.0
+				_spawn_burst(projectile.pos, projectile.color, 8)
+				projectile.life = 0.0
 				if enemy.hp <= 0:
 					status_text = "Монстр побеждён!"
+					_spawn_burst(enemy.pos + Vector2(0, -15), Color("#a5e65a"), 18)
+					_spawn_burst(enemy.pos + Vector2(0, -15), projectile.color, 10)
+				else:
+					status_text = "Попадание! Монстр отброшен назад."
 				break
 	enemies = enemies.filter(func(e): return e.hp > 0)
+	_update_effects(delta)
 	queue_redraw()
+
+func _update_effects(delta: float) -> void:
+	for effect in effects:
+		effect.time += delta
+		effect.pos += effect.velocity * delta
+		effect.velocity.y += 280.0 * delta
+	effects = effects.filter(func(e): return e.time < e.duration)
 
 func is_on_floor() -> bool:
 	return player_pos.y >= GROUND_Y - 52
 
-func _cast_fireball() -> void:
-	if attack_cooldown > 0 or mana < 20:
+func _cycle_spell() -> void:
+	spell_index = (spell_index + 1) % SPELL_NAMES.size()
+	status_text = "Выбрана магия: " + SPELL_NAMES[spell_index]
+
+func _cast_spell() -> void:
+	if attack_cooldown > 0 or mana < [20.0, 26.0, 34.0][spell_index]:
 		return
-	mana -= 20
-	attack_cooldown = 0.32
-	fireballs.append({"pos": player_pos + Vector2(facing * 28, -29), "dir": facing})
-	status_text = "Огненный шар!"
+	var target: Dictionary = {}
+	var best_distance := 100000.0
+	for enemy in enemies:
+		var dx: float = enemy.pos.x - player_pos.x
+		if signf(dx) == float(facing) or absf(dx) < 60:
+			var d: float = player_pos.distance_to(enemy.pos)
+			if d < best_distance:
+				best_distance = d
+				target = enemy
+	var origin := player_pos + Vector2(facing * 28, -43)
+	var aim := Vector2(facing, -0.08)
+	if not target.is_empty():
+		aim = (target.pos + Vector2(0, -13) - origin).normalized()
+	var costs := [20.0, 26.0, 34.0]
+	var speeds := [540.0, 430.0, 760.0]
+	var damages := [1, 2, 1]
+	var colors := [Color("#ffb52e"), Color("#78e7ff"), Color("#d6a0ff")]
+	var names := ["Огненный шар!", "Ледяной снаряд!", "Молния!"]
+	mana -= costs[spell_index]
+	attack_cooldown = 0.34 if spell_index == 0 else 0.48
+	attack_timer = 0.24
+	fireballs.append({"pos": origin, "velocity": aim * speeds[spell_index], "damage": damages[spell_index], "color": colors[spell_index], "type": spell_index, "life": 2.2})
+	_spawn_burst(origin, colors[spell_index], 5)
+	status_text = names[spell_index]
+
+func _spawn_burst(at: Vector2, color: Color, amount: int) -> void:
+	for i in range(amount):
+		var angle := TAU * float(i) / float(amount) + randf_range(-0.2, 0.2)
+		var speed := randf_range(55.0, 190.0)
+		effects.append({"pos": at, "velocity": Vector2(cos(angle), sin(angle)) * speed, "color": color, "time": 0.0, "duration": randf_range(0.25, 0.58), "size": randf_range(2.0, 6.0)})
 
 func _draw() -> void:
 	var sky: Color = WORLD_SKIES[selected_world]
