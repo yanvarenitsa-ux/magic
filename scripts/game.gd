@@ -358,28 +358,52 @@ func _draw() -> void:
 	var sky: Color = WORLD_SKIES[selected_world]
 	var ground: Color = WORLD_GROUNDS[selected_world]
 	draw_rect(Rect2(Vector2.ZERO, SCREEN), sky)
-	for i in range(13):
-		var x := float(i * 86)
-		draw_colored_polygon(PackedVector2Array([Vector2(x - 30, 390), Vector2(x + 38, 250 + (i % 3) * 28), Vector2(x + 108, 390)]), sky.lightened(0.12))
+	# Несколько слоёв гор с разной скоростью создают параллакс.
+	for layer in range(3):
+		var parallax := camera_parallax * (0.12 + layer * 0.13)
+		var tint := sky.lightened(0.10 + layer * 0.07)
+		for i in range(9):
+			var x := fposmod(float(i * 155) - parallax, 1250.0) - 120.0
+			var h := 115.0 + float((i * 43 + layer * 31) % 95)
+			draw_colored_polygon(PackedVector2Array([Vector2(x, 390), Vector2(x + 78, 390 - h), Vector2(x + 165, 390)]), tint)
+	for i in range(6):
+		var cx := fposmod(float(i * 210) - camera_parallax * 0.22 + elapsed_time * (5.0 + float(i % 3) * 2.0), 1160.0) - 100.0
+		var cy := 80.0 + float((i * 47) % 110)
+		var cloud := Color(0.78, 0.86, 1.0, 0.10)
+		draw_circle(Vector2(cx, cy), 19, cloud)
+		draw_circle(Vector2(cx + 18, cy + 3), 24, cloud)
+		draw_circle(Vector2(cx + 40, cy), 17, cloud)
 	for i in range(34):
 		var sx := float((i * 137 + 41) % 950)
 		var sy := float((i * 71 + 19) % 240)
-		draw_rect(Rect2(Vector2(sx, sy), Vector2(3, 3)), Color("#f8e6a0"))
+		draw_circle(Vector2(sx, sy), 1.5 + float(i % 2), Color("#f8e6a0"))
 	draw_rect(Rect2(0, GROUND_Y, SCREEN.x, 110), ground)
 	draw_rect(Rect2(0, GROUND_Y, SCREEN.x, 12), ground.lightened(0.45))
 	for i in range(40):
-		draw_rect(Rect2(Vector2(i * 25, GROUND_Y + 22 + (i % 3) * 18), Vector2(13, 5)), ground.lightened(0.12))
+		var gx := fposmod(float(i * 42) - camera_parallax * 0.75, 1000.0)
+		draw_rect(Rect2(Vector2(gx, GROUND_Y + 22 + (i % 3) * 18), Vector2(13, 5)), ground.lightened(0.12))
 	if screen_mode != "game":
 		draw_string(ThemeDB.fallback_font, Vector2(20, 510), "ВЫБЕРИ МИР И ОТПРАВЛЯЙСЯ НА ПОИСК ПРИКЛЮЧЕНИЙ", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#d5def0"))
 		return
-	_draw_wizard(player_pos, facing, invulnerable > 0)
 	for enemy in enemies:
 		_draw_slime(enemy)
-	for fireball in fireballs:
-		var p: Vector2 = fireball.pos
-		draw_rect(Rect2(p + Vector2(-9, -9), Vector2(18, 18)), Color("#ffb52e"))
-		draw_rect(Rect2(p + Vector2(-5, -5), Vector2(10, 10)), Color("#fff1a1"))
-		draw_rect(Rect2(p + Vector2(-2, -2), Vector2(4, 4)), Color.WHITE)
+	for projectile in fireballs:
+		var p: Vector2 = projectile.pos
+		var color: Color = projectile.color
+		var radius := 10.0 if projectile.type == 0 else (12.0 if projectile.type == 1 else 7.0)
+		draw_circle(p, radius + 7.0, Color(color.r, color.g, color.b, 0.18))
+		draw_circle(p, radius, color)
+		draw_circle(p - Vector2(3, 3), radius * 0.48, Color.WHITE)
+		if projectile.type == 2:
+			draw_line(p - projectile.velocity.normalized() * 18, p, color.lightened(0.4), 4.0, true)
+	for effect in effects:
+		var fade: float = 1.0 - effect.time / effect.duration
+		draw_circle(effect.pos, float(effect.size) * fade, Color(effect.color.r, effect.color.g, effect.color.b, fade))
+	var death_progress := clampf(death_timer / 1.15, 0.0, 1.0) if player_dead else 0.0
+	var player_draw_pos := player_pos
+	if player_dead:
+		player_draw_pos.y -= sin(death_progress * PI) * 18.0
+	_draw_wizard(player_draw_pos, facing, invulnerable > 0, attack_timer, death_progress)
 	draw_rect(Rect2(18, 16, 275, 76), Color("#10182c", 0.88))
 	draw_string(ThemeDB.fallback_font, Vector2(32, 42), "MAGIC  •  " + WORLD_NAMES[selected_world], HORIZONTAL_ALIGNMENT_LEFT, 260, 17, Color("#f8e6a0"))
 	draw_string(ThemeDB.fallback_font, Vector2(32, 68), "ЖИЗНЬ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
@@ -389,38 +413,59 @@ func _draw() -> void:
 	draw_rect(Rect2(91, 76, 174, 9), Color("#293858"))
 	draw_rect(Rect2(91, 76, 174 * mana / 100.0, 9), Color("#55b9ed"))
 	draw_string(ThemeDB.fallback_font, Vector2(320, 38), status_text, HORIZONTAL_ALIGNMENT_LEFT, 570, 15, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(320, 63), "МАГИЯ: " + SPELL_NAMES[spell_index] + "  [Q]", HORIZONTAL_ALIGNMENT_LEFT, 300, 14, SPELL_COLORS[spell_index])
 	if enemies.is_empty() and not game_over:
 		draw_string(ThemeDB.fallback_font, Vector2(330, 100), "Победа! Следующий мир ждёт тебя.", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("#ffe28a"))
 	if game_over:
 		draw_rect(Rect2(230, 190, 500, 140), Color("#10182c", 0.95))
 		draw_string(ThemeDB.fallback_font, Vector2(340, 245), "ИГРА ОКОНЧЕНА", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color("#ff8b8b"))
 		draw_string(ThemeDB.fallback_font, Vector2(300, 285), "Нажми ПРЫЖОК для повтора", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(18, 518), "A/D или ◀ ▶ — движение     ПРОБЕЛ — прыжок     F — огненный шар", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#d5def0"))
+	draw_string(ThemeDB.fallback_font, Vector2(18, 518), "A/D или ◀ ▶ — движение     ПРОБЕЛ — прыжок     F — атака     Q — смена магии", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#d5def0"))
 
-func _draw_wizard(p: Vector2, dir: int, flashing: bool) -> void:
-	var face := Color("#ffffff") if flashing else Color("#e9d8bd")
-	draw_rect(Rect2(p + Vector2(-17, -34), Vector2(34, 32)), Color("#3d64b5"))
-	draw_rect(Rect2(p + Vector2(-15, -5), Vector2(12, 8)), Color("#352a42"))
-	draw_rect(Rect2(p + Vector2(4, -5), Vector2(13, 8)), Color("#352a42"))
-	draw_rect(Rect2(p + Vector2(-12, -55), Vector2(24, 22)), face)
-	draw_rect(Rect2(p + Vector2(dir * 3, -47), Vector2(4, 4)), Color("#25243b"))
-	draw_rect(Rect2(p + Vector2(-19, -61), Vector2(38, 7)), Color("#493a86"))
-	draw_colored_polygon(PackedVector2Array([p + Vector2(-14, -61), p + Vector2(-5, -84), p + Vector2(13, -61)]), Color("#6752b5"))
-	draw_rect(Rect2(p + Vector2(-6, -67), Vector2(9, 4)), Color("#f6d66b"))
-	var sx := p.x + dir * 24
-	draw_rect(Rect2(Vector2(sx, p.y - 47), Vector2(5, 48)), Color("#8b603d"))
-	draw_rect(Rect2(Vector2(sx - 3, p.y - 53), Vector2(11, 11)), Color("#62d9ff"))
-	draw_rect(Rect2(Vector2(sx, p.y - 51), Vector2(4, 7)), Color("#e9fbff"))
+func _draw_wizard(p: Vector2, dir: int, flashing: bool, attacking: float = 0.0, dying: float = 0.0) -> void:
+	var alpha := 1.0 - dying * 0.8
+	var bob := sin(elapsed_time * 10.0) * 2.0 if absf(player_vel.x) > 5.0 and not is_on_floor() else sin(elapsed_time * 3.0) * 1.2
+	var base := p + Vector2(0, bob)
+	var skin := Color("#fff4df") if flashing else Color("#e9b995")
+	var robe := Color("#526fd1")
+	draw_colored_polygon(PackedVector2Array([base + Vector2(-17, -35), base + Vector2(17, -35), base + Vector2(23, -5), base + Vector2(-23, -5)]), Color(0.15, 0.20, 0.43, alpha))
+	draw_colored_polygon(PackedVector2Array([base + Vector2(-15, -37), base + Vector2(15, -37), base + Vector2(17, -7), base + Vector2(-18, -7)]), Color(robe.r, robe.g, robe.b, alpha))
+	draw_line(base + Vector2(-14, -10), base + Vector2(14, -10), Color(0.96, 0.83, 0.46, alpha), 3.0)
+	draw_rect(Rect2(base + Vector2(-14, -5), Vector2(11, 8)), Color(0.22, 0.17, 0.28, alpha))
+	draw_rect(Rect2(base + Vector2(4, -5), Vector2(12, 8)), Color(0.22, 0.17, 0.28, alpha))
+	draw_rect(Rect2(base + Vector2(-12, -57), Vector2(24, 23)), Color(skin.r, skin.g, skin.b, alpha))
+	draw_rect(Rect2(base + Vector2(-14, -59), Vector2(28, 8)), Color(0.29, 0.19, 0.12, alpha))
+	draw_rect(Rect2(base + Vector2(dir * 3, -48), Vector2(4, 5)), Color(0.14, 0.13, 0.24, alpha))
+	draw_rect(Rect2(base + Vector2(dir * 4, -48), Vector2(2, 2)), Color(1, 1, 1, alpha))
+	draw_line(base + Vector2(-7, -39), base + Vector2(5, -39), Color(0.62, 0.32, 0.39, alpha), 2.0)
+	draw_colored_polygon(PackedVector2Array([base + Vector2(-19, -58), base + Vector2(-7, -84), base + Vector2(10, -85), base + Vector2(19, -58)]), Color(0.36, 0.29, 0.65, alpha))
+	draw_rect(Rect2(base + Vector2(-22, -61), Vector2(44, 7)), Color(0.21, 0.17, 0.44, alpha))
+	draw_rect(Rect2(base + Vector2(-5, -72), Vector2(10, 4)), Color(0.96, 0.84, 0.42, alpha))
+	var attack_pose := attacking > 0.0
+	var hand := base + Vector2(dir * (24 if attack_pose else 19), -31 - (10 if attack_pose else 0))
+	var staff_end := hand + Vector2(dir * (14 if attack_pose else 3), -24)
+	draw_line(base + Vector2(dir * 9, -29), hand, Color(0.86, 0.68, 0.57, alpha), 7.0, true)
+	draw_line(hand, staff_end, Color(0.55, 0.38, 0.24, alpha), 5.0, true)
+	draw_circle(staff_end, 8.0 + (3.0 if attack_pose else 0.0), Color(SPELL_COLORS[spell_index].r, SPELL_COLORS[spell_index].g, SPELL_COLORS[spell_index].b, alpha))
+	draw_circle(staff_end, 3.5, Color(1, 0.97, 0.85, alpha))
+	if attack_pose:
+		draw_arc(staff_end, 25.0, -1.2, 1.2, 20, Color(SPELL_COLORS[spell_index].r, SPELL_COLORS[spell_index].g, SPELL_COLORS[spell_index].b, alpha), 3.0, true)
 
 func _draw_slime(enemy: Dictionary) -> void:
 	var p: Vector2 = enemy.pos
-	var body := Color("#a5e65a") if enemy.hit_flash <= 0 else Color.WHITE
-	draw_rect(Rect2(p + Vector2(-24, -18), Vector2(48, 18)), body)
-	draw_rect(Rect2(p + Vector2(-18, -28), Vector2(36, 12)), body)
-	draw_rect(Rect2(p + Vector2(-12, -17), Vector2(5, 6)), Color("#243344"))
-	draw_rect(Rect2(p + Vector2(7, -17), Vector2(5, 6)), Color("#243344"))
-	draw_rect(Rect2(p + Vector2(-13, -34), Vector2(26, 4)), Color("#26364a"))
-	draw_rect(Rect2(p + Vector2(-13, -34), Vector2(26.0 * float(enemy.hp) / 3.0, 4)), Color("#ed6471"))
+	var squash: float = float(enemy.squash)
+	var body := Color("#ffffff") if enemy.hit_flash > 0 else Color("#a5e65a")
+	var scale_y := 1.0 - squash * 0.25
+	draw_circle(p + Vector2(0, -12), 24.0, Color("#314b35", 0.35))
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-25, -5), p + Vector2(-22, -23 * scale_y), p + Vector2(-10, -31 * scale_y), p + Vector2(12, -30 * scale_y), p + Vector2(23, -19 * scale_y), p + Vector2(25, -5)]), body)
+	draw_arc(p + Vector2(0, -14), 20.0, PI, TAU, 24, Color("#d8ff9b"), 3.0, true)
+	draw_circle(p + Vector2(-9, -18), 3.5, Color("#243344"))
+	draw_circle(p + Vector2(9, -18), 3.5, Color("#243344"))
+	draw_circle(p + Vector2(-8, -19), 1.2, Color.WHITE)
+	draw_circle(p + Vector2(10, -19), 1.2, Color.WHITE)
+	draw_line(p + Vector2(-6, -8), p + Vector2(6, -8), Color("#416b39"), 2.0)
+	draw_rect(Rect2(p + Vector2(-14, -39), Vector2(28, 4)), Color("#26364a"))
+	draw_rect(Rect2(p + Vector2(-14, -39), Vector2(28.0 * float(enemy.hp) / 3.0, 4)), Color("#ed6471"))
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
