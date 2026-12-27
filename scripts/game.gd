@@ -38,6 +38,7 @@ var invulnerable := 0.0
 var status_text := "Победи монстров и найди босса этого мира!"
 var menu_layer: CanvasLayer
 var game_controls: Control
+var next_world_button: Button
 var effects: Array[Dictionary] = []
 var spell_index := 0
 var attack_timer := 0.0
@@ -88,6 +89,22 @@ func _build_interface() -> void:
 	change_button.add_theme_font_size_override("font_size", 17)
 	right_controls.add_child(change_button)
 	change_button.pressed.connect(_cycle_spell)
+	next_world_button = Button.new()
+	next_world_button.text = "СЛЕДУЮЩИЙ МИР"
+	next_world_button.custom_minimum_size = Vector2(260, 58)
+	next_world_button.anchor_left = 0.5
+	next_world_button.anchor_right = 0.5
+	next_world_button.anchor_top = 1.0
+	next_world_button.anchor_bottom = 1.0
+	next_world_button.offset_left = -130
+	next_world_button.offset_right = 130
+	next_world_button.offset_top = -145
+	next_world_button.offset_bottom = -87
+	next_world_button.add_theme_font_size_override("font_size", 22)
+	next_world_button.add_theme_color_override("font_color", Color("#fff1c2"))
+	next_world_button.pressed.connect(_go_next_world)
+	root.add_child(next_world_button)
+	next_world_button.hide()
 	game_controls.hide()
 
 func _add_touch_button(parent: Control, caption: String, action: String) -> Button:
@@ -201,11 +218,13 @@ func _start_world(index: int) -> void:
 	screen_mode = "game"
 	_clear_menu()
 	game_controls.show()
+	next_world_button.hide()
 	_reset_level()
 	status_text = "Мир: " + WORLD_NAMES[selected_world] + "  |  Цель: " + WORLD_BOSSES[selected_world]
 	queue_redraw()
 
 func _reset_level() -> void:
+	next_world_button.hide()
 	player_pos = Vector2(150, GROUND_Y - 52)
 	player_vel = Vector2.ZERO
 	hp = 5
@@ -221,6 +240,13 @@ func _reset_level() -> void:
 	_spawn_slime(Vector2(640, GROUND_Y - 32))
 	_spawn_slime(Vector2(810, GROUND_Y - 32))
 	_spawn_slime(Vector2(500, GROUND_Y - 32))
+
+func _go_next_world() -> void:
+	next_world_button.hide()
+	if selected_world < WORLD_NAMES.size() - 1:
+		_start_world(selected_world + 1)
+	else:
+		_show_world_select()
 
 func _spawn_slime(at: Vector2) -> void:
 	enemies.append({"pos": at, "hp": 3, "speed": 48.0, "hit_flash": 0.0, "knockback": 0.0, "squash": 0.0})
@@ -307,6 +333,11 @@ func _physics_process(delta: float) -> void:
 					status_text = "Попадание! Монстр отброшен назад."
 				break
 	enemies = enemies.filter(func(e): return e.hp > 0)
+	if enemies.is_empty() and not player_dead and not game_over:
+		next_world_button.show()
+		status_text = "Победа! Мир очищен. Переходи дальше!" if selected_world < WORLD_NAMES.size() - 1 else "Победа! Ты прошёл все миры!"
+		if selected_world == WORLD_NAMES.size() - 1:
+			next_world_button.text = "ВЫБРАТЬ МИРЫ"
 	_update_effects(delta)
 	queue_redraw()
 
@@ -418,8 +449,8 @@ func _draw() -> void:
 	draw_rect(Rect2(91, 76, 174 * mana / 100.0, 9), Color("#55b9ed"))
 	draw_string(ThemeDB.fallback_font, Vector2(320, 38), status_text, HORIZONTAL_ALIGNMENT_LEFT, 570, 15, Color.WHITE)
 	draw_string(ThemeDB.fallback_font, Vector2(320, 63), "МАГИЯ: " + SPELL_NAMES[spell_index] + "  [Q]", HORIZONTAL_ALIGNMENT_LEFT, 300, 14, SPELL_COLORS[spell_index])
-	if enemies.is_empty() and not game_over:
-		draw_string(ThemeDB.fallback_font, Vector2(330, 100), "Победа! Следующий мир ждёт тебя.", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("#ffe28a"))
+	if enemies.is_empty() and not game_over and not player_dead:
+		draw_string(ThemeDB.fallback_font, Vector2(330, 100), "Победа! Нажми «СЛЕДУЮЩИЙ МИР».", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("#ffe28a"))
 	if game_over:
 		draw_rect(Rect2(230, 190, 500, 140), Color("#10182c", 0.95))
 		draw_string(ThemeDB.fallback_font, Vector2(340, 245), "ИГРА ОКОНЧЕНА", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color("#ff8b8b"))
