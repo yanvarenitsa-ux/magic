@@ -37,7 +37,16 @@ var attack_cooldown := 0.0
 var invulnerable := 0.0
 var status_text := "Победи монстров и найди босса этого мира!"
 var menu_layer: CanvasLayer
-var game_controls: HBoxContainer
+var game_controls: Control
+var effects: Array[Dictionary] = []
+var spell_index := 0
+var attack_timer := 0.0
+var death_timer := 0.0
+var elapsed_time := 0.0
+var camera_parallax := 0.0
+var player_dead := false
+const SPELL_NAMES := ["ОГОНЬ", "ЛЁД", "МОЛНИЯ"]
+const SPELL_COLORS := [Color("#ffb52e"), Color("#78e7ff"), Color("#d6a0ff")]
 
 func _ready() -> void:
 	_build_interface()
@@ -47,27 +56,42 @@ func _ready() -> void:
 func _build_interface() -> void:
 	menu_layer = CanvasLayer.new()
 	add_child(menu_layer)
-
-	var controls := HBoxContainer.new()
-	controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	controls.position = Vector2(18, -82)
-	controls.add_theme_constant_override("separation", 10)
-	menu_layer.add_child(controls)
-	game_controls = controls
-	_add_touch_button(controls, "◀", "move_left")
-	_add_touch_button(controls, "▶", "move_right")
-	var jump_button := _add_touch_button(controls, "ПРЫЖОК", "jump")
-	jump_button.custom_minimum_size = Vector2(112, 58)
-	var cast_button := _add_touch_button(controls, "ОГОНЬ", "cast_spell")
-	cast_button.custom_minimum_size = Vector2(112, 58)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu_layer.add_child(root)
+	game_controls = root
+	var left_controls := HBoxContainer.new()
+	left_controls.anchor_left = 0.02
+	left_controls.anchor_bottom = 1.0
+	left_controls.offset_top = -76
+	left_controls.add_theme_constant_override("separation", 8)
+	root.add_child(left_controls)
+	_add_touch_button(left_controls, "◀", "move_left")
+	_add_touch_button(left_controls, "▶", "move_right")
+	var right_controls := HBoxContainer.new()
+	right_controls.anchor_left = 1.0
+	right_controls.anchor_right = 1.0
+	right_controls.anchor_bottom = 1.0
+	right_controls.offset_left = -330
+	right_controls.offset_top = -76
+	right_controls.add_theme_constant_override("separation", 8)
+	root.add_child(right_controls)
+	_add_touch_button(right_controls, "ПРЫЖОК", "jump").custom_minimum_size = Vector2(94, 58)
+	_add_touch_button(right_controls, "АТАКА", "cast_spell").custom_minimum_size = Vector2(94, 58)
+	var change_button := Button.new()
+	change_button.text = "МАГИЯ"
+	change_button.custom_minimum_size = Vector2(94, 58)
+	change_button.add_theme_font_size_override("font_size", 17)
+	right_controls.add_child(change_button)
+	change_button.pressed.connect(_cycle_spell)
 	game_controls.hide()
 
 func _add_touch_button(parent: Control, caption: String, action: String) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(64, 58)
-	button.add_theme_font_size_override("font_size", 18)
-	button.modulate = Color(1, 1, 1, 0.9)
+	button.custom_minimum_size = Vector2(66, 58)
+	button.add_theme_font_size_override("font_size", 17)
+	button.modulate = Color(1, 1, 1, 0.92)
 	parent.add_child(button)
 	button.button_down.connect(func(): Input.action_press(action))
 	button.button_up.connect(func(): Input.action_release(action))
@@ -183,15 +207,19 @@ func _reset_level() -> void:
 	hp = 5
 	mana = 100.0
 	fireballs.clear()
+	effects.clear()
 	enemies.clear()
 	game_over = false
+	player_dead = false
+	death_timer = 0.0
+	attack_timer = 0.0
 	invulnerable = 1.0
 	_spawn_slime(Vector2(640, GROUND_Y - 32))
 	_spawn_slime(Vector2(810, GROUND_Y - 32))
 	_spawn_slime(Vector2(500, GROUND_Y - 32))
 
 func _spawn_slime(at: Vector2) -> void:
-	enemies.append({"pos": at, "hp": 3, "speed": 48.0, "hit_flash": 0.0})
+	enemies.append({"pos": at, "hp": 3, "speed": 48.0, "hit_flash": 0.0, "knockback": 0.0, "squash": 0.0})
 
 func _physics_process(delta: float) -> void:
 	if screen_mode != "game":
