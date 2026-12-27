@@ -477,6 +477,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			Input.action_press("jump")
 		elif event.keycode == KEY_F or event.keycode == KEY_J:
 			Input.action_press("cast_spell")
+		elif event.keycode == KEY_Q:
+			_cycle_spell()
 	if event is InputEventKey and not event.pressed:
 		if event.keycode == KEY_A or event.keycode == KEY_LEFT:
 			Input.action_release("move_left")
