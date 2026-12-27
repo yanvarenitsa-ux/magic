@@ -6,6 +6,25 @@ const GRAVITY := 1500.0
 const SPEED := 280.0
 const JUMP_FORCE := -590.0
 
+const WORLD_NAMES := [
+	"Изумрудный лес", "Пещеры лавы", "Ледяные пики", "Пустыня теней",
+	"Затонувшее королевство", "Небесные острова", "Земли нежити", "Цитадель хаоса"
+]
+const WORLD_BOSSES := [
+	"Корень-страж", "Лавовый голем", "Ледяной дракон", "Песчаный червь",
+	"Кракен", "Грозовой феникс", "Король скелетов", "Повелитель хаоса"
+]
+const WORLD_SKIES := [
+	Color("#17213f"), Color("#3d1c26"), Color("#172c4a"), Color("#49351f"),
+	Color("#102e3b"), Color("#26305c"), Color("#201b32"), Color("#351b42")
+]
+const WORLD_GROUNDS := [
+	Color("#354c37"), Color("#63352b"), Color("#547c91"), Color("#8b6636"),
+	Color("#28545b"), Color("#68649b"), Color("#484052"), Color("#63335e")
+]
+
+var screen_mode := "main"
+var selected_world := 0
 var player_pos := Vector2(150, GROUND_Y - 52)
 var player_vel := Vector2.ZERO
 var facing := 1
@@ -16,54 +35,175 @@ var enemies: Array[Dictionary] = []
 var game_over := false
 var attack_cooldown := 0.0
 var invulnerable := 0.0
-var status_text := "Победи слизня и приготовься к большому приключению!"
+var status_text := "Победи монстров и найди босса этого мира!"
+var menu_layer: CanvasLayer
+var game_controls: HBoxContainer
 
 func _ready() -> void:
-	_setup_touch_controls()
-	_spawn_slime(Vector2(640, GROUND_Y - 32))
-	_spawn_slime(Vector2(810, GROUND_Y - 32))
+	_build_interface()
+	_show_main_menu()
 	queue_redraw()
 
-func _setup_touch_controls() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var panel := HBoxContainer.new()
-	panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	panel.position = Vector2(18, -82)
-	panel.add_theme_constant_override("separation", 10)
-	layer.add_child(panel)
-	_add_touch_button(panel, "◀", "move_left")
-	_add_touch_button(panel, "▶", "move_right")
-	var jump := _add_touch_button(panel, "ПРЫЖОК", "jump")
-	jump.custom_minimum_size = Vector2(112, 58)
-	var cast := _add_touch_button(panel, "ОГОНЬ", "cast_spell")
-	cast.custom_minimum_size = Vector2(112, 58)
+func _build_interface() -> void:
+	menu_layer = CanvasLayer.new()
+	add_child(menu_layer)
+
+	var controls := HBoxContainer.new()
+	controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	controls.position = Vector2(18, -82)
+	controls.add_theme_constant_override("separation", 10)
+	menu_layer.add_child(controls)
+	game_controls = controls
+	_add_touch_button(controls, "◀", "move_left")
+	_add_touch_button(controls, "▶", "move_right")
+	var jump_button := _add_touch_button(controls, "ПРЫЖОК", "jump")
+	jump_button.custom_minimum_size = Vector2(112, 58)
+	var cast_button := _add_touch_button(controls, "ОГОНЬ", "cast_spell")
+	cast_button.custom_minimum_size = Vector2(112, 58)
+	game_controls.hide()
 
 func _add_touch_button(parent: Control, caption: String, action: String) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size = Vector2(64, 58)
 	button.add_theme_font_size_override("font_size", 18)
-	button.modulate = Color(1, 1, 1, 0.88)
+	button.modulate = Color(1, 1, 1, 0.9)
 	parent.add_child(button)
 	button.button_down.connect(func(): Input.action_press(action))
 	button.button_up.connect(func(): Input.action_release(action))
 	button.tree_exiting.connect(func(): Input.action_release(action))
 	return button
 
+func _make_menu_background(parent: Control) -> void:
+	var bg := ColorRect.new()
+	bg.color = Color("#10172d")
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(bg)
+
+func _make_title(parent: Control, subtitle: String) -> void:
+	var title := Label.new()
+	title.text = "M A G I C"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 54)
+	title.add_theme_color_override("font_color", Color("#f8d879"))
+	parent.add_child(title)
+	var sub := Label.new()
+	sub.text = subtitle
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 19)
+	sub.add_theme_color_override("font_color", Color("#c5d6ff"))
+	parent.add_child(sub)
+
+func _make_menu_button(parent: Control, caption: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(280, 52)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.add_theme_font_size_override("font_size", 22)
+	button.add_theme_color_override("font_color", Color("#fff1c2"))
+	button.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+func _clear_menu() -> void:
+	if menu_layer.get_child_count() > 1:
+		for child in menu_layer.get_children():
+			if child != game_controls:
+				child.queue_free()
+
+func _show_main_menu() -> void:
+	screen_mode = "main"
+	game_controls.hide()
+	_clear_menu()
+	var panel := VBoxContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_theme_constant_override("separation", 18)
+	menu_layer.add_child(panel)
+	_make_title(panel, "ПИКСЕЛЬНОЕ ПРИКЛЮЧЕНИЕ МАГА")
+	var spacer := Control.new()
+	spacer.custom_minimum_size.y = 14
+	panel.add_child(spacer)
+	_make_menu_button(panel, "ИГРАТЬ", _show_world_select)
+	_make_menu_button(panel, "ВЫБОР МИРА", _show_world_select)
+	_make_menu_button(panel, "МАГАЗИН  —  СКОРО", func(): _show_message("Магазин появится в следующем обновлении."))
+	_make_menu_button(panel, "НАСТРОЙКИ  —  СКОРО", func(): _show_message("Настройки появятся в следующем обновлении."))
+	var footer := Label.new()
+	footer.text = "8 МИРОВ  •  8 БОЛЬШИХ БОССОВ  •  МАГИЯ И ПРИКЛЮЧЕНИЯ"
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	footer.add_theme_color_override("font_color", Color("#8fa5d8"))
+	footer.add_theme_font_size_override("font_size", 14)
+	panel.add_child(footer)
+	queue_redraw()
+
+func _show_message(message: String) -> void:
+	_show_main_menu()
+	status_text = message
+
+func _show_world_select() -> void:
+	screen_mode = "worlds"
+	game_controls.hide()
+	_clear_menu()
+	var root := VBoxContainer.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.alignment = BoxContainer.ALIGNMENT_CENTER
+	root.add_theme_constant_override("separation", 12)
+	menu_layer.add_child(root)
+	_make_title(root, "ВЫБЕРИ СВОЁ ПРИКЛЮЧЕНИЕ")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 9)
+	root.add_child(grid)
+	for i in range(WORLD_NAMES.size()):
+		var world_button := Button.new()
+		world_button.text = "%d. %s\nБосс: %s" % [i + 1, WORLD_NAMES[i], WORLD_BOSSES[i]]
+		world_button.custom_minimum_size = Vector2(350, 58)
+		world_button.add_theme_font_size_override("font_size", 16)
+		world_button.add_theme_color_override("font_color", Color("#fff1c2"))
+		world_button.pressed.connect(func(): _start_world(i))
+		grid.add_child(world_button)
+	_make_menu_button(root, "НАЗАД В МЕНЮ", _show_main_menu)
+	queue_redraw()
+
+func _start_world(index: int) -> void:
+	selected_world = clampi(index, 0, WORLD_NAMES.size() - 1)
+	screen_mode = "game"
+	_clear_menu()
+	game_controls.show()
+	_reset_level()
+	status_text = "Мир: " + WORLD_NAMES[selected_world] + "  |  Цель: " + WORLD_BOSSES[selected_world]
+	queue_redraw()
+
+func _reset_level() -> void:
+	player_pos = Vector2(150, GROUND_Y - 52)
+	player_vel = Vector2.ZERO
+	hp = 5
+	mana = 100.0
+	fireballs.clear()
+	enemies.clear()
+	game_over = false
+	invulnerable = 1.0
+	_spawn_slime(Vector2(640, GROUND_Y - 32))
+	_spawn_slime(Vector2(810, GROUND_Y - 32))
+	_spawn_slime(Vector2(500, GROUND_Y - 32))
+
 func _spawn_slime(at: Vector2) -> void:
-	enemies.append({"pos": at, "hp": 3, "speed": 48.0, "dir": -1, "size": 1.0, "hit_flash": 0.0})
+	enemies.append({"pos": at, "hp": 3, "speed": 48.0, "hit_flash": 0.0})
 
 func _physics_process(delta: float) -> void:
+	if screen_mode != "game":
+		return
 	if game_over:
 		if Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("cast_spell"):
-			_restart()
+			_reset_level()
 		return
 
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
 	mana = minf(100.0, mana + 13.0 * delta)
-
 	var move := Input.get_axis("move_left", "move_right")
 	if move != 0:
 		facing = signi(move)
@@ -79,7 +219,6 @@ func _physics_process(delta: float) -> void:
 
 	if Input.is_action_just_pressed("cast_spell"):
 		_cast_fireball()
-
 	for fireball in fireballs:
 		fireball.pos += Vector2(fireball.dir * 520.0 * delta, 0)
 	fireballs = fireballs.filter(func(f): return f.pos.x > -30 and f.pos.x < SCREEN.x + 30)
@@ -93,11 +232,10 @@ func _physics_process(delta: float) -> void:
 			hp -= 1
 			invulnerable = 1.0
 			player_vel.x = -signf(distance) * 230
-			status_text = "Осторожно! Слизень наносит урон."
+			status_text = "Осторожно! Монстр наносит урон."
 			if hp <= 0:
 				game_over = true
 				status_text = "Маг пал в бою. Нажми ПРЫЖОК, чтобы попробовать снова."
-
 	for fireball in fireballs:
 		for enemy in enemies:
 			if enemy.hp > 0 and fireball.pos.distance_to(enemy.pos) < 38:
@@ -105,7 +243,7 @@ func _physics_process(delta: float) -> void:
 				enemy.hit_flash = 0.15
 				fireball.pos.x = SCREEN.x + 100
 				if enemy.hp <= 0:
-					status_text = "Отлично! Монстр побеждён."
+					status_text = "Монстр побеждён!"
 				break
 	enemies = enemies.filter(func(e): return e.hp > 0)
 	queue_redraw()
@@ -119,59 +257,45 @@ func _cast_fireball() -> void:
 	mana -= 20
 	attack_cooldown = 0.32
 	fireballs.append({"pos": player_pos + Vector2(facing * 28, -29), "dir": facing})
-	status_text = "Огненный шар! Попади в монстра."
-
-func _restart() -> void:
-	player_pos = Vector2(150, GROUND_Y - 52)
-	player_vel = Vector2.ZERO
-	hp = 5
-	mana = 100
-	fireballs.clear()
-	enemies.clear()
-	_spawn_slime(Vector2(640, GROUND_Y - 32))
-	_spawn_slime(Vector2(810, GROUND_Y - 32))
-	game_over = false
-	invulnerable = 1.0
-	status_text = "Снова в бой, маг!"
+	status_text = "Огненный шар!"
 
 func _draw() -> void:
-	# Pixel-art twilight sky and distant mountains
-	draw_rect(Rect2(Vector2.ZERO, SCREEN), Color("#17213f"))
+	var sky: Color = WORLD_SKIES[selected_world]
+	var ground: Color = WORLD_GROUNDS[selected_world]
+	draw_rect(Rect2(Vector2.ZERO, SCREEN), sky)
 	for i in range(13):
 		var x := float(i * 86)
-		draw_colored_polygon(PackedVector2Array([Vector2(x - 30, 390), Vector2(x + 38, 250 + (i % 3) * 28), Vector2(x + 108, 390)]), Color("#28365b"))
+		draw_colored_polygon(PackedVector2Array([Vector2(x - 30, 390), Vector2(x + 38, 250 + (i % 3) * 28), Vector2(x + 108, 390)]), sky.lightened(0.12))
 	for i in range(34):
 		var sx := float((i * 137 + 41) % 950)
 		var sy := float((i * 71 + 19) % 240)
 		draw_rect(Rect2(Vector2(sx, sy), Vector2(3, 3)), Color("#f8e6a0"))
-	# Ground
-	draw_rect(Rect2(0, GROUND_Y, SCREEN.x, 110), Color("#354c37"))
-	draw_rect(Rect2(0, GROUND_Y, SCREEN.x, 12), Color("#79a34c"))
+	draw_rect(Rect2(0, GROUND_Y, SCREEN.x, 110), ground)
+	draw_rect(Rect2(0, GROUND_Y, SCREEN.x, 12), ground.lightened(0.45))
 	for i in range(40):
-		draw_rect(Rect2(Vector2(i * 25, GROUND_Y + 22 + (i % 3) * 18), Vector2(13, 5)), Color("#496846"))
-	# Player wizard
+		draw_rect(Rect2(Vector2(i * 25, GROUND_Y + 22 + (i % 3) * 18), Vector2(13, 5)), ground.lightened(0.12))
+	if screen_mode != "game":
+		draw_string(ThemeDB.fallback_font, Vector2(20, 510), "ВЫБЕРИ МИР И ОТПРАВЛЯЙСЯ НА ПОИСК ПРИКЛЮЧЕНИЙ", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#d5def0"))
+		return
 	_draw_wizard(player_pos, facing, invulnerable > 0)
-	# Slimes
 	for enemy in enemies:
 		_draw_slime(enemy)
-	# Fireballs
 	for fireball in fireballs:
 		var p: Vector2 = fireball.pos
 		draw_rect(Rect2(p + Vector2(-9, -9), Vector2(18, 18)), Color("#ffb52e"))
 		draw_rect(Rect2(p + Vector2(-5, -5), Vector2(10, 10)), Color("#fff1a1"))
 		draw_rect(Rect2(p + Vector2(-2, -2), Vector2(4, 4)), Color.WHITE)
-	# HUD
 	draw_rect(Rect2(18, 16, 275, 76), Color("#10182c", 0.88))
-	draw_string(ThemeDB.fallback_font, Vector2(32, 42), "MAGIC  •  УРОВЕНЬ 1", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#f8e6a0"))
+	draw_string(ThemeDB.fallback_font, Vector2(32, 42), "MAGIC  •  " + WORLD_NAMES[selected_world], HORIZONTAL_ALIGNMENT_LEFT, 260, 17, Color("#f8e6a0"))
 	draw_string(ThemeDB.fallback_font, Vector2(32, 68), "ЖИЗНЬ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 	for i in range(5):
 		draw_rect(Rect2(91 + i * 23, 55, 17, 15), Color("#e34d63") if i < hp else Color("#553b50"))
 	draw_string(ThemeDB.fallback_font, Vector2(32, 86), "МАНА", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#9bdcff"))
 	draw_rect(Rect2(91, 76, 174, 9), Color("#293858"))
 	draw_rect(Rect2(91, 76, 174 * mana / 100.0, 9), Color("#55b9ed"))
-	draw_string(ThemeDB.fallback_font, Vector2(320, 38), status_text, HORIZONTAL_ALIGNMENT_LEFT, 570, 16, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(320, 38), status_text, HORIZONTAL_ALIGNMENT_LEFT, 570, 15, Color.WHITE)
 	if enemies.is_empty() and not game_over:
-		draw_string(ThemeDB.fallback_font, Vector2(330, 100), "Победа! Все монстры побеждены!", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("#ffe28a"))
+		draw_string(ThemeDB.fallback_font, Vector2(330, 100), "Победа! Следующий мир ждёт тебя.", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("#ffe28a"))
 	if game_over:
 		draw_rect(Rect2(230, 190, 500, 140), Color("#10182c", 0.95))
 		draw_string(ThemeDB.fallback_font, Vector2(340, 245), "ИГРА ОКОНЧЕНА", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color("#ff8b8b"))
@@ -179,19 +303,15 @@ func _draw() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(18, 518), "A/D или ◀ ▶ — движение     ПРОБЕЛ — прыжок     F — огненный шар", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#d5def0"))
 
 func _draw_wizard(p: Vector2, dir: int, flashing: bool) -> void:
-	var c := Color("#ffffff") if flashing else Color("#e9d8bd")
-	# robe and boots
+	var face := Color("#ffffff") if flashing else Color("#e9d8bd")
 	draw_rect(Rect2(p + Vector2(-17, -34), Vector2(34, 32)), Color("#3d64b5"))
 	draw_rect(Rect2(p + Vector2(-15, -5), Vector2(12, 8)), Color("#352a42"))
 	draw_rect(Rect2(p + Vector2(4, -5), Vector2(13, 8)), Color("#352a42"))
-	# face
-	draw_rect(Rect2(p + Vector2(-12, -55), Vector2(24, 22)), c)
+	draw_rect(Rect2(p + Vector2(-12, -55), Vector2(24, 22)), face)
 	draw_rect(Rect2(p + Vector2(dir * 3, -47), Vector2(4, 4)), Color("#25243b"))
-	# hat
 	draw_rect(Rect2(p + Vector2(-19, -61), Vector2(38, 7)), Color("#493a86"))
 	draw_colored_polygon(PackedVector2Array([p + Vector2(-14, -61), p + Vector2(-5, -84), p + Vector2(13, -61)]), Color("#6752b5"))
 	draw_rect(Rect2(p + Vector2(-6, -67), Vector2(9, 4)), Color("#f6d66b"))
-	# staff
 	var sx := p.x + dir * 24
 	draw_rect(Rect2(Vector2(sx, p.y - 47), Vector2(5, 48)), Color("#8b603d"))
 	draw_rect(Rect2(Vector2(sx - 3, p.y - 53), Vector2(11, 11)), Color("#62d9ff"))
